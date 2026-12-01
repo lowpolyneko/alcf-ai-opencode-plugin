@@ -5,7 +5,7 @@ const execFileAsync = promisify(execFile);
 
 const DEFAULT_TOKEN_HELPER = ["uvx", "alcf-ai", "auth", "get-access-token"];
 const DEFAULT_TTL_MS = 60 * 1000;
-const PROVIDER_PREFIX = "alcf-inference-service-";
+const DEFAULT_PROVIDER_PREFIX = "alcf-inference-service-";
 
 /**
  * Builds a token getter that caches the helper's output.
@@ -38,13 +38,26 @@ const makeTokenProvider = (options = {}) => {
   };
 };
 
+const getProviderRegex = (options = {}) => {
+  const source =
+    typeof options.providerPrefix === "string" && options.providerPrefix.length > 0
+      ? options.providerPrefix
+      : DEFAULT_PROVIDER_PREFIX;
+  try {
+    return new RegExp(`^(?:${source})`);
+  } catch (cause) {
+    throw new Error(`Invalid providerPrefix regex "${source}"`, { cause });
+  }
+};
+
 /** V1 entrypoint: OpenCode 1 calls this and uses the returned hooks. */
 const server = async (_input, options = {}) => {
   const token = makeTokenProvider(options);
+  const providerRegex = getProviderRegex(options);
 
   return {
     "chat.headers": async (input, output) => {
-      if (!input.model.providerID.startsWith(PROVIDER_PREFIX)) return;
+      if (!providerRegex.test(input.model.providerID)) return;
       output.headers.Authorization = `Bearer ${await token()}`;
     },
   };
@@ -52,12 +65,14 @@ const server = async (_input, options = {}) => {
 
 /** V2 entrypoint: OpenCode 2 calls this with its plugin context. */
 const setup = async (ctx) => {
-  const token = makeTokenProvider(ctx.options ?? {});
+  const options = ctx.options ?? {};
+  const token = makeTokenProvider(options);
+  const providerRegex = getProviderRegex(options);
 
   // The provider applies its apiKey after model.request, so the native HTTP
   // hook is the layer that can replace the Authorization header.
   await ctx.session.hook("http.request", async (event) => {
-    if (!event.model.providerID.startsWith(PROVIDER_PREFIX)) return;
+    if (!providerRegex.test(event.model.providerID)) return;
     event.request.headers.set("Authorization", `Bearer ${await token()}`);
   });
 };
