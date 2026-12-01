@@ -9,7 +9,7 @@ const tokenHelper = [
   "process.stdout.write('test-token')",
 ];
 
-test("OpenCode 1 uses the default provider prefix", async () => {
+test("OpenCode 1 uses the default provider ID pattern", async () => {
   const hooks = await plugin.server({}, { tokenHelper });
   const unrelated = { headers: {} };
   const alcf = { headers: {} };
@@ -27,17 +27,17 @@ test("OpenCode 1 uses the default provider prefix", async () => {
   assert.equal(alcf.headers.Authorization, "Bearer test-token");
 });
 
-test("OpenCode 1 supports a custom provider regex", async () => {
+test("OpenCode 1 supports a custom provider ID pattern", async () => {
   const hooks = await plugin.server(
     {},
-    { tokenHelper, providerPrefix: "alcf-(?:s|m)$" },
+    { tokenHelper, providerIdPattern: "alcf-(?:s|m)" },
   );
   const output = { headers: {} };
   const excluded = { headers: {} };
 
   await hooks["chat.headers"]({ model: { providerID: "alcf-s" } }, output);
   await hooks["chat.headers"](
-    { model: { providerID: "alcf-large" } },
+    { model: { providerID: "alcf-small" } },
     excluded,
   );
 
@@ -45,10 +45,10 @@ test("OpenCode 1 supports a custom provider regex", async () => {
   assert.equal(excluded.headers.Authorization, undefined);
 });
 
-test("OpenCode 2 supports a custom provider regex", async () => {
+test("OpenCode 2 supports a custom provider ID pattern", async () => {
   let requestHook;
   const ctx = {
-    options: { tokenHelper, providerPrefix: "alcf-" },
+    options: { tokenHelper, providerIdPattern: "alcf-m" },
     session: {
       hook: async (name, callback) => {
         assert.equal(name, "http.request");
@@ -70,10 +70,10 @@ test("OpenCode 2 supports a custom provider regex", async () => {
   assert.equal(alcf.request.headers.get("Authorization"), "Bearer test-token");
 });
 
-test("an empty provider prefix falls back to the default", async () => {
+test("an empty provider ID pattern falls back to the default", async () => {
   const hooks = await plugin.server(
     {},
-    { tokenHelper, providerPrefix: "" },
+    { tokenHelper, providerIdPattern: "" },
   );
   const unrelated = { headers: {} };
   const alcf = { headers: {} };
@@ -91,10 +91,10 @@ test("an empty provider prefix falls back to the default", async () => {
   assert.equal(alcf.headers.Authorization, "Bearer test-token");
 });
 
-test("invalid provider regexes fail initialization", async () => {
-  const options = { tokenHelper, providerPrefix: "[" };
+test("invalid provider ID patterns fail initialization", async () => {
+  const options = { tokenHelper, providerIdPattern: "[" };
   const checkError = (error) => {
-    assert.equal(error.message, 'Invalid providerPrefix regex "["');
+    assert.equal(error.message, 'Invalid providerIdPattern regex "["');
     assert.ok(error.cause instanceof SyntaxError);
     return true;
   };
