@@ -111,3 +111,61 @@ test("invalid provider regexes fail initialization", async () => {
     checkError,
   );
 });
+
+test("token helper failures include troubleshooting guidance", async () => {
+  const hooks = await plugin.server(
+    {},
+    {
+      tokenHelper: [
+        process.execPath,
+        "--eval",
+        "process.stderr.write('login required'); process.exit(1)",
+      ],
+    },
+  );
+  const output = { headers: {} };
+
+  await assert.rejects(
+    () =>
+      hooks["chat.headers"](
+        { model: { providerID: "alcf-inference-service-small" } },
+        output,
+      ),
+    (error) => {
+      assert.match(error.message, /ALCF AI token refresh failed/);
+      assert.match(error.message, /Run the configured tokenHelper manually/);
+      assert.equal(error.cause.code, 1);
+      return true;
+    },
+  );
+  assert.equal(output.headers.Authorization, undefined);
+});
+
+test("empty token helper output does not replace authorization", async () => {
+  let requestHook;
+  await plugin.setup({
+    options: {
+      tokenHelper: [process.execPath, "--eval", "process.stdout.write(' \\n')"],
+    },
+    session: {
+      hook: async (_name, callback) => {
+        requestHook = callback;
+      },
+    },
+  });
+  const headers = new Headers({ Authorization: "placeholder" });
+
+  await assert.rejects(
+    () =>
+      requestHook({
+        model: { providerID: "alcf-inference-service-small" },
+        request: { headers },
+      }),
+    (error) => {
+      assert.match(error.message, /ALCF AI token refresh failed/);
+      assert.equal(error.cause.message, "the helper returned an empty token");
+      return true;
+    },
+  );
+  assert.equal(headers.get("Authorization"), "placeholder");
+});
