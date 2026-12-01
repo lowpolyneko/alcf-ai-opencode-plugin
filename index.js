@@ -6,7 +6,7 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_TOKEN_HELPER = ["uvx", "alcf-ai", "auth", "get-access-token"];
 const DEFAULT_TTL_MS = 60 * 1000;
 const TOKEN_HELPER_TIMEOUT_MS = 30 * 1000;
-const DEFAULT_PROVIDER_PREFIX = "alcf-inference-service-";
+const DEFAULT_PROVIDER_ID_PATTERN = "alcf-inference-service-.*";
 
 /**
  * Builds a token getter that caches the helper's output.
@@ -50,26 +50,27 @@ const makeTokenProvider = (options = {}) => {
   };
 };
 
-const getProviderRegex = (options = {}) => {
+const getProviderIdRegex = (options = {}) => {
   const source =
-    typeof options.providerPrefix === "string" && options.providerPrefix.length > 0
-      ? options.providerPrefix
-      : DEFAULT_PROVIDER_PREFIX;
+    typeof options.providerIdPattern === "string" &&
+    options.providerIdPattern.length > 0
+      ? options.providerIdPattern
+      : DEFAULT_PROVIDER_ID_PATTERN;
   try {
-    return new RegExp(`^(?:${source})`);
+    return new RegExp(`^(?:${source})$`);
   } catch (cause) {
-    throw new Error(`Invalid providerPrefix regex "${source}"`, { cause });
+    throw new Error(`Invalid providerIdPattern regex "${source}"`, { cause });
   }
 };
 
 /** V1 entrypoint: OpenCode 1 calls this and uses the returned hooks. */
 const server = async (_input, options = {}) => {
   const token = makeTokenProvider(options);
-  const providerRegex = getProviderRegex(options);
+  const providerIdRegex = getProviderIdRegex(options);
 
   return {
     "chat.headers": async (input, output) => {
-      if (!providerRegex.test(input.model.providerID)) return;
+      if (!providerIdRegex.test(input.model.providerID)) return;
       output.headers.Authorization = `Bearer ${await token()}`;
     },
   };
@@ -79,12 +80,12 @@ const server = async (_input, options = {}) => {
 const setup = async (ctx) => {
   const options = ctx.options ?? {};
   const token = makeTokenProvider(options);
-  const providerRegex = getProviderRegex(options);
+  const providerIdRegex = getProviderIdRegex(options);
 
   // The provider applies its apiKey after model.request, so the native HTTP
   // hook is the layer that can replace the Authorization header.
   await ctx.session.hook("http.request", async (event) => {
-    if (!providerRegex.test(event.model.providerID)) return;
+    if (!providerIdRegex.test(event.model.providerID)) return;
     event.request.headers.set("Authorization", `Bearer ${await token()}`);
   });
 };
