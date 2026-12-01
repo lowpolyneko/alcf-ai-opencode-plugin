@@ -5,7 +5,8 @@ const execFileAsync = promisify(execFile);
 
 const DEFAULT_TOKEN_HELPER = ["uvx", "alcf-ai", "auth", "get-access-token"];
 const DEFAULT_TTL_MS = 60 * 1000;
-const PROVIDER_PREFIX = "alcf-inference-service-";
+const TOKEN_HELPER_TIMEOUT_MS = 30 * 1000;
+const DEFAULT_PROVIDER_ID_PATTERN = "alcf-inference-service-.*";
 
 /**
  * Builds a token getter that caches the helper's output.
@@ -25,26 +26,51 @@ const makeTokenProvider = (options = {}) => {
 
   return async () => {
     if (!cached.token || Date.now() >= cached.expiresAt) {
-      const { stdout } = await execFileAsync(
-        tokenHelper[0],
-        tokenHelper.slice(1),
-        {
-          encoding: "utf8",
-        },
-      );
-      cached = { token: stdout.trim(), expiresAt: Date.now() + ttlMs };
+      try {
+        const { stdout } = await execFileAsync(
+          tokenHelper[0],
+          tokenHelper.slice(1),
+          {
+            encoding: "utf8",
+            timeout: TOKEN_HELPER_TIMEOUT_MS,
+          },
+        );
+        const value = stdout.trim();
+        if (!value) throw new Error("the helper returned an empty token");
+        cached = { token: value, expiresAt: Date.now() + ttlMs };
+      } catch (cause) {
+        throw new Error(
+          `ALCF AI token refresh failed using "${tokenHelper[0]}". ` +
+            "Run the configured tokenHelper manually and check your ALCF AI login.",
+          { cause },
+        );
+      }
     }
     return cached.token;
   };
 };
 
+const getProviderIdRegex = (options = {}) => {
+  const source =
+    typeof options.providerIdPattern === "string" &&
+    options.providerIdPattern.length > 0
+      ? options.providerIdPattern
+      : DEFAULT_PROVIDER_ID_PATTERN;
+  try {
+    return new RegExp(`^(?:${source})$`);
+  } catch (cause) {
+    throw new Error(`Invalid providerIdPattern regex "${source}"`, { cause });
+  }
+};
+
 /** V1 entrypoint: OpenCode 1 calls this and uses the returned hooks. */
 const server = async (_input, options = {}) => {
   const token = makeTokenProvider(options);
+  const providerIdRegex = getProviderIdRegex(options);
 
   return {
     "chat.headers": async (input, output) => {
-      if (!input.model.providerID.startsWith(PROVIDER_PREFIX)) return;
+      if (!providerIdRegex.test(input.model.providerID)) return;
       output.headers.Authorization = `Bearer ${await token()}`;
     },
   };
@@ -52,12 +78,14 @@ const server = async (_input, options = {}) => {
 
 /** V2 entrypoint: OpenCode 2 calls this with its plugin context. */
 const setup = async (ctx) => {
-  const token = makeTokenProvider(ctx.options ?? {});
+  const options = ctx.options ?? {};
+  const token = makeTokenProvider(options);
+  const providerIdRegex = getProviderIdRegex(options);
 
   // The provider applies its apiKey after model.request, so the native HTTP
   // hook is the layer that can replace the Authorization header.
   await ctx.session.hook("http.request", async (event) => {
-    if (!event.model.providerID.startsWith(PROVIDER_PREFIX)) return;
+    if (!providerIdRegex.test(event.model.providerID)) return;
     event.request.headers.set("Authorization", `Bearer ${await token()}`);
   });
 };
