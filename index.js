@@ -5,6 +5,7 @@ const execFileAsync = promisify(execFile);
 
 const DEFAULT_TOKEN_HELPER = ["uvx", "alcf-ai", "auth", "get-access-token"];
 const DEFAULT_TTL_MS = 60 * 1000;
+const TOKEN_HELPER_TIMEOUT_MS = 30 * 1000;
 const DEFAULT_PROVIDER_PREFIX = "alcf-inference-service-";
 
 /**
@@ -25,14 +26,25 @@ const makeTokenProvider = (options = {}) => {
 
   return async () => {
     if (!cached.token || Date.now() >= cached.expiresAt) {
-      const { stdout } = await execFileAsync(
-        tokenHelper[0],
-        tokenHelper.slice(1),
-        {
-          encoding: "utf8",
-        },
-      );
-      cached = { token: stdout.trim(), expiresAt: Date.now() + ttlMs };
+      try {
+        const { stdout } = await execFileAsync(
+          tokenHelper[0],
+          tokenHelper.slice(1),
+          {
+            encoding: "utf8",
+            timeout: TOKEN_HELPER_TIMEOUT_MS,
+          },
+        );
+        const value = stdout.trim();
+        if (!value) throw new Error("the helper returned an empty token");
+        cached = { token: value, expiresAt: Date.now() + ttlMs };
+      } catch (cause) {
+        throw new Error(
+          `ALCF AI token refresh failed using "${tokenHelper[0]}". ` +
+            "Run the configured tokenHelper manually and check your ALCF AI login.",
+          { cause },
+        );
+      }
     }
     return cached.token;
   };

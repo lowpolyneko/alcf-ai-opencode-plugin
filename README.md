@@ -54,3 +54,7 @@ expressions throw during plugin initialization.
 
 The helper silently refreshes the token using the Globus refresh token stored
 by `alcf-ai auth login`.
+
+Helper commands time out after 30 seconds. If the helper fails or returns an
+empty token, the plugin reports an actionable error and preserves the original
+failure as its cause.
