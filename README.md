@@ -13,7 +13,10 @@ OpenCode 2 (native `plugins` array):
   "plugins": [
     {
       "package": "alcf-ai-opencode-plugin",
-      "options": { "tokenHelper": ["alcf-ai", "auth", "get-access-token"] }
+      "options": {
+        "tokenHelper": ["alcf-ai", "auth", "get-access-token"],
+        "providerPrefix": "alcf-"
+      }
     }
   ]
 }
@@ -37,10 +40,17 @@ calls `setup(ctx)`. No option changes between them.
 
 ## Options
 
-| Option        | Type       | Default                                          | Description                                                             |
-| ------------- | ---------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
-| `tokenHelper` | `string[]` | `["uvx", "alcf-ai", "auth", "get-access-token"]` | Command that prints an access token on stdout.                          |
-| `ttlMs`       | `number`   | `60000`                                          | How long a fetched token is reused before the helper runs again (60 s). |
+| Option           | Type       | Default                                          | Description                                                             |
+| ---------------- | ---------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
+| `tokenHelper`    | `string[]` | `["uvx", "alcf-ai", "auth", "get-access-token"]` | Command that prints an access token on stdout.                          |
+| `ttlMs`          | `number`   | `60000`                                          | How long a fetched token is reused before the helper runs again (60 s). |
+| `providerPrefix` | `string`   | `"alcf-inference-service-"`                      | Regular expression anchored to the start of the provider ID.            |
+
+The value is a JavaScript regular expression automatically anchored to the start
+of the provider ID. For example, `"providerPrefix": "alcf-"` matches IDs
+beginning with `alcf-`; use `"alcf-(?:s|m)$"` to match only `alcf-s` and
+`alcf-m`. Empty or non-string values use the default prefix. Invalid regular
+expressions throw during plugin initialization.
 
 The helper silently refreshes the token using the Globus refresh token stored
 by `alcf-ai auth login`.

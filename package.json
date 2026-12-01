@@ -5,6 +5,9 @@
   "author": "Ethan Wong <ewong@anl.gov>",
   "type": "module",
   "main": "index.js",
+  "scripts": {
+    "test": "node --test"
+  },
   "exports": {
     ".": "./index.js",
     "./server": "./index.js"
